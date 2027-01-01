@@ -1,0 +1,10 @@
+{
+  "name": "GTA Erbil",
+  "short_name": "GTA Erbil",
+  "start_url": "/Gta-Erbil/",
+  "scope": "/Gta-Erbil/",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "orientation": "portrait"
+}
