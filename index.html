@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ku">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="GTA Erbil" />
+  <link rel="manifest" href="manifest.json" />
+  <title>GTA Erbil</title>
+  <style>
+    * { box-sizing: border-box; touch-action: none; -webkit-user-select: none; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    .hud {
+      position: fixed;
+      top: calc(12px + env(safe-area-inset-top));
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      color: #f8fafc;
+      font-weight: 700;
+      font-size: 14px;
+      pointer-events: none;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.85);
+      z-index: 10;
+    }
+    .controls {
+      position: fixed;
+      bottom: calc(18px + env(safe-area-inset-bottom));
+      left: 18px;
+      right: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      direction: ltr;
+      z-index: 10;
+    }
+    .pad {
+      display: grid;
+      grid-template-columns: repeat(3, 58px);
+      gap: 8px;
+      pointer-events: auto;
+    }
+    .pedals {
+      display: flex;
+      gap: 10px;
+      pointer-events: auto;
+    }
+    .btn {
+      width: 58px;
+      height: 58px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.24);
+      background: rgba(15, 23, 42, 0.78);
+      color: #fff;
+      font-size: 20px;
+      font-weight: 700;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    .btn.pedal {
+      width: 72px;
+      height: 64px;
+      font-size: 14px;
+    }
+    .btn:active, .btn.active {
+      background: rgba(56, 189, 248, 0.55);
+      transform: scale(0.96);
+    }
+    .empty { width: 58px; height: 58px; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div>GTA Erbil</div>
+    <div id="speed">0 km/h</div>
+  </div>
+  <canvas id="game"></canvas>
+
+  <div class="controls">
+    <div class="pad">
+      <div class="empty"></div>
+      <button class="btn" data-key="up">▲</button>
+      <div class="empty"></div>
+      <button class="btn" data-key="left">◀</button>
+      <button class="btn" data-key="down">▼</button>
+      <button class="btn" data-key="right">▶</button>
+    </div>
+    <div class="pedals">
+      <button class="btn pedal" data-key="brake">BRAKE</button>
+      <button class="btn pedal" data-key="gas">GAS</button>
+    </div>
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const speedEl = document.getElementById('speed');
+
+    let w = 0, h = 0, dpr = 1;
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth;
+      h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    const input = { up: false, down: false, left: false, right: false, gas: false, brake: false };
+
+    function setKey(k, val) {
+      if (k in input) input[k] = val;
+    }
+
+    document.querySelectorAll('[data-key]').forEach(btn => {
+      const k = btn.dataset.key;
+      const press = (e) => { e.preventDefault(); btn.classList.add('active'); setKey(k, true); };
+      const release = (e) => { e.preventDefault(); btn.classList.remove('active'); setKey(k, false); };
+      btn.addEventListener('pointerdown', press);
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+    });
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'ArrowUp' || e.key === 'w') input.up = true;
+      if (e.key === 'ArrowDown' || e.key === 's') input.down = true;
+      if (e.key === 'ArrowLeft' || e.key === 'a') input.left = true;
+      if (e.key === 'ArrowRight' || e.key === 'd') input.right = true;
+    });
+    window.addEventListener('keyup', e => {
+      if (e.key === 'ArrowUp' || e.key === 'w') input.up = false;
+      if (e.key === 'ArrowDown' || e.key === 's') input.down = false;
+      if (e.key === 'ArrowLeft' || e.key === 'a') input.left = false;
+      if (e.key === 'ArrowRight' || e.key === 'd') input.right = false;
+    });
+
+    const car = {
+      x: 0,
+      y: 0,
+      angle: -Math.PI / 2,
+      speed: 0
+    };
+
+    const blockSize = 420;
+    const roadWidth = 130;
+
+    function update() {
+      const accel = (input.up || input.gas) ? 0.24 : 0;
+      const reverse = (input.down || input.brake) ? 0.18 : 0;
+
+      if (accel) car.speed += accel;
+      if (reverse) car.speed -= reverse;
+
+      if (!accel && !reverse) car.speed *= 0.96;
+      car.speed = Math.max(-5, Math.min(11, car.speed));
+
+      const turnRate = 0.045 * Math.min(1, Math.abs(car.speed) / 2.2);
+      const dir = car.speed >= -0.2 ? 1 : -1;
+      if (input.left) car.angle -= turnRate * dir;
+      if (input.right) car.angle += turnRate * dir;
+
+      car.x += Math.cos(car.angle) * car.speed;
+      car.y += Math.sin(car.angle) * car.speed;
+
+      const kmh = Math.round(Math.abs(car.speed) * 18);
+      speedEl.textContent = `${kmh} km/h`;
+    }
+
+    function drawCity() {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 0, w, h);
+
+      const startX = Math.floor((car.x - w / 2) / blockSize) - 1;
+      const endX = Math.floor((car.x + w / 2) / blockSize) + 1;
+      const startY = Math.floor((car.y - h / 2) / blockSize) - 1;
+      const endY = Math.floor((car.y + h / 2) / blockSize) + 1;
+
+      ctx.save();
+      ctx.translate(w / 2 - car.x, h / 2 - car.y);
+
+      for (let gx = startX; gx <= endX; gx++) {
+        for (let gy = startY; gy <= endY; gy++) {
+          const bx = gx * blockSize;
+          const by = gy * blockSize;
+
+          // شەقام
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(bx, by, blockSize, blockSize);
+
+          // بلۆک / بینا
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(bx + roadWidth / 2, by + roadWidth / 2, blockSize - roadWidth, blockSize - roadWidth);
+
+          ctx.strokeStyle = 'rgba(248, 250, 252, 0.14)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx + roadWidth / 2, by + roadWidth / 2, blockSize - roadWidth, blockSize - roadWidth);
+
+          // هێڵی ناوەڕاستی شەقام
+          ctx.setLineDash([14, 14]);
+          ctx.strokeStyle = '#facc15';
+          ctx.beginPath();
+          ctx.moveTo(bx, by + roadWidth / 4);
+          ctx.lineTo(bx + blockSize, by + roadWidth / 4);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      // ئۆتۆمبێل
+      ctx.save();
+      ctx.translate(car.x, car.y);
+      ctx.rotate(car.angle);
+
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.roundRect(-24, -13, 48, 26, 6);
+      ctx.fill();
+
+      // جام
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(2, -9, 12, 18);
+
+      // لایت
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(22, -10, 4, 6);
+      ctx.fillRect(22, 4, 4, 6);
+
+      ctx.restore();
+      ctx.restore();
+    }
+
+    function loop() {
+      update();
+      drawCity();
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>
